@@ -959,11 +959,15 @@ function openTaskModal({ type, date, list, task=null }){
           <option value="">Не повторять</option>
           <option value="daily" ${draft.recur&&draft.recur.freq==='daily'?'selected':''}>По дням</option>
           <option value="weekly" ${draft.recur&&draft.recur.freq==='weekly'?'selected':''}>По неделям</option>
+          <option value="weekdays" ${draft.recur&&draft.recur.freq==='weekdays'?'selected':''}>По дням недели</option>
           <option value="monthly" ${draft.recur&&draft.recur.freq==='monthly'?'selected':''}>По месяцам</option>
         </select>
         <input type="number" id="mf-recur-interval" min="1" value="${draft.recur?draft.recur.interval:1}" style="width:64px; background:var(--surface2); border:1px solid var(--border); border-radius:8px; padding:8px; color:var(--text);">
       </div>
-      <p class="hint">Например «По неделям» + 2 = раз в две недели. При отметке «выполнено» дата новой задачи проставится автоматически.</p>
+      <div id="mf-recur-days" style="display:none; flex-wrap:wrap; gap:8px; margin-top:8px;">
+        ${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map((name,i)=>`<label style="display:inline-flex;align-items:center;gap:4px;padding:5px;"><input type="checkbox" data-weekday="${(i+1)%7}" ${(draft.recur?.days||[]).includes((i+1)%7)?'checked':''}>${name}</label>`).join('')}
+      </div>
+      <p class="hint">Выберите дни недели или интервал. При отметке «выполнено» дата новой задачи проставится автоматически.</p>
     </div>
     <div class="field">
       <label>Подзадачи (можно с датой и тегами)</label>
@@ -976,6 +980,13 @@ function openTaskModal({ type, date, list, task=null }){
     </div>
   `;
   openModal(html, root => {
+    const syncRecurDays = () => {
+      const byDays = $('#mf-recur-freq', root).value==='weekdays';
+      $('#mf-recur-days', root).style.display = byDays?'flex':'none';
+      $('#mf-recur-interval', root).style.display = byDays?'none':'';
+    };
+    $('#mf-recur-freq', root).addEventListener('change', syncRecurDays);
+    syncRecurDays();
     const renderSubs = () => {
       $('#mf-subtasks', root).innerHTML = draft.subtasks.map(s => `
         <div class="subtask-row" data-id="${s.id}" style="flex-wrap:wrap; align-items:center;">
@@ -1016,7 +1027,16 @@ function openTaskModal({ type, date, list, task=null }){
       draft.date = $('#mf-date', root).value || null;
       draft.tags = $('#mf-tags', root).value.split(',').map(s=>s.trim()).filter(Boolean);
       const freq = $('#mf-recur-freq', root).value;
-      draft.recur = freq ? { freq, interval: Math.max(1, Number($('#mf-recur-interval', root).value)||1) } : null;
+      if(freq==='weekdays'){
+        const days = $$('[data-weekday]:checked', root).map(el=>Number(el.dataset.weekday));
+        if(!days.length){ alert('Выберите хотя бы один день недели'); return; }
+        draft.recur = {freq, interval:1, days};
+        const start = parseISO(draft.date||todayISO());
+        if(!days.includes(start.getDay())) draft.date = nextRecurDate(draft.date||todayISO(), draft.recur);
+        else draft.date = isoDate(start);
+      }else{
+        draft.recur = freq ? { freq, interval: Math.max(1, Number($('#mf-recur-interval', root).value)||1) } : null;
+      }
       const idx = state.tasks.findIndex(t=>t.id===draft.id);
       if(idx>=0) state.tasks[idx]=draft; else state.tasks.push(draft);
       persistTasks(); closeModal(); renderActive();
@@ -1035,6 +1055,13 @@ function nextRecurDate(iso, recur){
   if(recur.freq==='daily') d.setDate(d.getDate()+recur.interval);
   else if(recur.freq==='weekly') d.setDate(d.getDate()+7*recur.interval);
   else if(recur.freq==='monthly') d.setMonth(d.getMonth()+recur.interval);
+  else if(recur.freq==='weekdays'){
+    const days = Array.isArray(recur.days)?recur.days:[];
+    for(let i=0;i<7;i++){
+      d.setDate(d.getDate()+1);
+      if(days.includes(d.getDay())) break;
+    }
+  }
   return isoDate(d);
 }
 function toggleTaskDone(tsk){
